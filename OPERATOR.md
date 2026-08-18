@@ -9,19 +9,19 @@
 > On a fresh deployment this is the blank template — the `initialize` skill fills it.
 
 ## Operator
-- **Name / how to address:** _(ask once; fill in)_
-- **Language:** _(the language the main agent replies in; code/comments/skills stay English)_
-- **Timezone:** _(for scheduling summaries/consults)_
+- **Name / how to address:** DM
+- **Language:** Chinese (中文) — code/comments/skills stay English
+- **Timezone:** Australia/Sydney (AEST/AEDT)
 
 ## Standing preferences
-- **Notifications:** _(how/where to reach them; what severity warrants a ping)_
-- **Spend ceiling (paid consult API):** _(USD; warn before crossing)_
-- **Consult transport:** _(`gpt_pro` — paid API, BYO key / `claude_api` — Anthropic API, per-token BYO key / `claude_code` — your Claude subscription / `off` — main agent reasons on its own)_
-- **worker roster:** _(default `high:3,xhigh:4` — 3 high + 4 xhigh; asked per project at `danus new`)_
+- **Notifications:** in-session — say it directly in the current conversation, no external channel needed
+- **Spend ceiling (paid consult API):** `claude_code` consult transport draws on Fable 5 usage credits (separate pool from the Pro plan's normal quota, billed at $10/1M input + $50/1M output) — operator topped up $50 USD on 2026-08-18; warn as usage approaches this. Codex backend (OpenAI API, workers/verifier/renderers): operator topped up 10 AUD (~$6.5 USD) on 2026-08-18 as a first small test batch — warn as usage approaches this, and before recommending/making any further top-up.
+- **Consult transport:** `claude_code` — operator's Claude subscription; chosen to avoid a second paid API key. Operator's explicit standing preference: wherever Claude can be used instead of OpenAI, use Claude — the codex backend (workers/verifier/renderers) is the one place this isn't possible (hard-wired to the OpenAI-compatible Responses API in `danus/codex.py`), which was confirmed before the operator agreed to pay for an OpenAI key.
+- **worker roster:** default `high:3,xhigh:4` (not yet asked per-project)
 
 ## Per-project pointers
 _(One line per live project → where its durable facts live. The project's own
 problem lives under `runtime/projects/<project>/PROBLEM.md`, not here.)_
 
 ## Notes
-_(Anything else durable the operator told you: conventions, do/don't, contacts.)_
+- codex backend = OpenAI API (`config/codex.env`, key added 2026-08-18). Operator has no OpenAI subscription/ChatGPT login — the API path is BYO key, pay-as-you-go.
