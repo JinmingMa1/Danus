@@ -30,9 +30,9 @@ model_provider = "danus_api"
 name = "Danus codex API (${CODEX_API_MODEL:-gpt-5.5})"
 base_url = "$CODEX_API_BASE_URL"
 env_key = "DANUS_CODEX_API_KEY"
-wire_api = "responses"
+wire_api = "${CODEX_API_WIRE:-responses}"
 EOF
-  echo "[setup-codex] wrote $CODEX_HOME/config.toml (provider danus_api -> $CODEX_API_BASE_URL, model ${CODEX_API_MODEL:-gpt-5.5})"
+  echo "[setup-codex] wrote $CODEX_HOME/config.toml (provider danus_api -> $CODEX_API_BASE_URL, model ${CODEX_API_MODEL:-gpt-5.5}, wire_api ${CODEX_API_WIRE:-responses})"
 }
 
 case "${1:-status}" in
