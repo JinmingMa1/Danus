@@ -228,7 +228,10 @@ def run_verification(run_id: str, statement: str, proof: str) -> Dict[str, Any]:
     if transport == "claude_code":
         from . import claude_launcher
         return claude_launcher.run_claude_verification(run_id=run_id, statement=statement, proof=proof)
+    if transport == "claude_api":
+        from . import claude_api_launcher
+        return claude_api_launcher.run_claude_api_verification(run_id=run_id, statement=statement, proof=proof)
     if transport != "codex":
         raise HTTPException(status_code=500,
-                            detail=f"DANUS_VERIFY_TRANSPORT={transport!r} unrecognized; use 'codex' or 'claude_code'")
+                            detail=f"DANUS_VERIFY_TRANSPORT={transport!r} unrecognized; use 'codex', 'claude_code', or 'claude_api'")
     return run_codex_verification(run_id=run_id, statement=statement, proof=proof)

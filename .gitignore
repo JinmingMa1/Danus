@@ -16,6 +16,10 @@ dist/
 venv/
 env/
 
+# --- Experimental: opencode (DeepSeek-backed main-agent harness trial) ---
+/opencode.json
+.opencode/
+
 # --- Editor / OS files ---
 .vscode/
 .idea/
