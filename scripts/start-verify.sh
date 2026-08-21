@@ -10,5 +10,9 @@ export DANUS_CODEX_BIN="${DANUS_CODEX_BIN:-$DANUS_ROOT/bin/codex}"   # the provi
 export CODEX_HOME
 export CODEX_TIMEOUT_SECONDS="${CODEX_TIMEOUT_SECONDS:-900}"
 export VERIFY_HOST="${VERIFY_HOST:-127.0.0.1}" VERIFY_PORT
-echo "[start-verify] port=$VERIFY_PORT model=${DANUS_VERIFY_MODEL:-$DANUS_CODEX_MODEL}/${DANUS_VERIFY_EFFORT:-$DANUS_CODEX_EFFORT} CODEX_HOME=$CODEX_HOME"
+if [ "${DANUS_VERIFY_TRANSPORT:-codex}" = "claude_code" ]; then
+  echo "[start-verify] port=$VERIFY_PORT transport=claude_code model=${DANUS_VERIFY_CLAUDE_MODEL:-claude-opus-5}/${DANUS_VERIFY_CLAUDE_EFFORT:-max}"
+else
+  echo "[start-verify] port=$VERIFY_PORT transport=codex model=${DANUS_VERIFY_MODEL:-$DANUS_CODEX_MODEL}/${DANUS_VERIFY_EFFORT:-$DANUS_CODEX_EFFORT} CODEX_HOME=$CODEX_HOME"
+fi
 exec "$DANUS_PY" -m danus.verify

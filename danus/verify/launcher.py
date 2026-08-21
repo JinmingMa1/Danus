@@ -14,6 +14,13 @@ Config (env):
   CODEX_TIMEOUT_SECONDS (0 = no timeout),
   VERIFY_AGENT_HOME (the codex `-C` dir: AGENTS.md + .agents/skills + .codex),
   VERIFIER_RESULTS_DIR (run dirs; gitignored).
+
+Transport selection: DANUS_VERIFY_TRANSPORT selects the backend for
+`run_verification` (the dispatcher `service.py` calls) — "codex" (default) runs
+`run_codex_verification` below; "claude_code" runs
+`claude_launcher.run_claude_verification` instead (Claude Code CLI, subscription
+auth via `claude -p` — see that module's docstring for why it needs a different
+tool/MCP setup than the codex path, not just a model-string swap).
 """
 
 from __future__ import annotations
@@ -211,3 +218,17 @@ def run_codex_verification(run_id: str, statement: str, proof: str) -> Dict[str,
         raise HTTPException(status_code=500,
                             detail=f"verification output at {verification_path} must be a JSON object")
     return payload
+
+
+def run_verification(run_id: str, statement: str, proof: str) -> Dict[str, Any]:
+    """Dispatch to the configured verify transport (env read at call time, like
+    every other config knob here). ``service.py`` calls this, not either backend
+    directly, so switching transports never touches the HTTP layer."""
+    transport = (os.environ.get("DANUS_VERIFY_TRANSPORT") or "codex").strip().lower()
+    if transport == "claude_code":
+        from . import claude_launcher
+        return claude_launcher.run_claude_verification(run_id=run_id, statement=statement, proof=proof)
+    if transport != "codex":
+        raise HTTPException(status_code=500,
+                            detail=f"DANUS_VERIFY_TRANSPORT={transport!r} unrecognized; use 'codex' or 'claude_code'")
+    return run_codex_verification(run_id=run_id, statement=statement, proof=proof)
