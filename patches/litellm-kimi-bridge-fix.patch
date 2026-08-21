@@ -1,0 +1,129 @@
+# Danus / Kimi K3 codex-backend patch — litellm==1.97.0
+#
+# Fixes two bugs in litellm's Responses API -> Chat Completions bridge that
+# broke every real codex worker session against a Chat-Completions-only
+# backend (piloted with Moonshot Kimi K3): an interleaved
+# [function_call, message] item pair that split a tool_calls-bearing
+# assistant message from its own accompanying text into two separate
+# messages (breaking the "tool_calls must be immediately followed by the
+# tool response" invariant), and an empty-string text block that was not
+# filtered out (Moonshot rejects it, OpenAI tolerates it). Full root-cause
+# writeup: runtime/litellm-venv/DANUS_PATCHES.md (that file is itself
+# gitignored along with the rest of runtime/, so this patch + its own DANUS
+# PATCH comments below are the durable record).
+#
+# Apply after installing litellm into runtime/litellm-venv, from the repo
+# root:
+#   patch -p1 -d runtime/litellm-venv/lib/python3.12/site-packages < patches/litellm-kimi-bridge-fix.patch
+#
+# Verified 2026-08-20 against a real Danus worker (high3, project
+# qnn-overparam-path-test001) running its actual task on Kimi K3 for 2+
+# rounds with zero bridge errors.
+--- a/litellm/responses/litellm_completion_transformation/transformation.py
++++ b/litellm/responses/litellm_completion_transformation/transformation.py
+@@ -481,6 +481,61 @@
+                             continue
+ 
+                 #########################################################
++                # DANUS PATCH (2026-08-20, see runtime/litellm-venv/DANUS_PATCHES.md):
++                # codex CLI replays a turn that had both a tool call and
++                # accompanying assistant text as TWO separate input items, in
++                # the order [function_call, message(role=assistant)] — not
++                # merged, and with the function_call listed first. Left alone,
++                # the function_call above becomes its own assistant message
++                # (previous item was role=user, so the "merge into previous
++                # assistant" branch above does not fire), and this plain
++                # assistant message would then be appended as ANOTHER, separate
++                # assistant message — leaving the tool_calls-bearing assistant
++                # message NOT immediately followed by its tool response once
++                # the function_call_output item arrives next. Chat Completions
++                # (and Moonshot Kimi K3, which enforces this) rejects that:
++                # "assistant message with 'tool_calls' must be followed by
++                # tool messages ... did not have response messages". Fix: fold
++                # this plain assistant message's content into the immediately
++                # preceding assistant message instead of appending a new one,
++                # whenever that preceding message already carries tool_calls
++                # awaiting their output — mirrors the merge branch just above,
++                # for the message-then-output-not-yet-function_call gap it
++                # doesn't cover.
++                #########################################################
++                if (
++                    not LiteLLMCompletionResponsesConfig._is_input_item_function_call(input_item=_input)
++                    and not LiteLLMCompletionResponsesConfig._is_input_item_tool_call_output(input_item=_input)
++                    and _input.get("role") == "assistant"
++                    and messages
++                ):
++                    last_msg = messages[-1]
++                    last_role = (
++                        last_msg.get("role") if isinstance(last_msg, dict) else getattr(last_msg, "role", None)
++                    )
++                    last_tool_calls = (
++                        last_msg.get("tool_calls") if isinstance(last_msg, dict) else getattr(last_msg, "tool_calls", None)
++                    )
++                    if last_role == "assistant" and last_tool_calls:
++                        for new_msg in chat_completion_messages:
++                            new_content = (
++                                new_msg.get("content") if isinstance(new_msg, dict) else getattr(new_msg, "content", None)
++                            )
++                            if not new_content:
++                                continue
++                            if isinstance(last_msg, dict):
++                                prev_content = last_msg.get("content")
++                                if not prev_content:
++                                    last_msg["content"] = new_content
++                                elif isinstance(prev_content, str) and isinstance(new_content, str):
++                                    last_msg["content"] = prev_content + "\n" + new_content
++                                else:
++                                    prev_list = prev_content if isinstance(prev_content, list) else [prev_content]
++                                    new_list = new_content if isinstance(new_content, list) else [new_content]
++                                    last_msg["content"] = prev_list + new_list
++                        continue
++
++                #########################################################
+                 # If Input Item is a Tool Call Output, add it to the tool_call_output_messages list
+                 # preserving the ordering of tool call outputs. Some models require the tool
+                 # result to immediately follow the assistant tool call.
+@@ -969,12 +1024,20 @@
+             # Since guardrails skip None content anyway, we return empty list to exclude it from structured messages
+             if content is None:
+                 return []
++            transformed_content = (
++                LiteLLMCompletionResponsesConfig._transform_responses_api_content_to_chat_completion_content(content)
++            )
++            # DANUS PATCH (2026-08-20, see runtime/litellm-venv/DANUS_PATCHES.md, patch 2):
++            # the per-block empty-text filtering above (patch 2 in the same file) can leave
++            # transformed_content as "" or [] once every block was empty — exclude the whole
++            # message in that case too, same as the None-content guard just above, instead of
++            # emitting a message with literal empty content that Moonshot Kimi K3 rejects.
++            if not transformed_content:
++                return []
+             return [
+                 GenericChatCompletionMessage(
+                     role=input_item.get("role") or "user",
+-                    content=LiteLLMCompletionResponsesConfig._transform_responses_api_content_to_chat_completion_content(
+-                        content
+-                    ),
++                    content=transformed_content,
+                 )
+             ]
+ 
+@@ -1261,9 +1324,17 @@
+                             image_block["cache_control"] = item["cache_control"]
+                         content_list.append(image_block)
+                     else:
+-                        # Skip text blocks with None text to avoid downstream errors
++                        # Skip text blocks with None OR empty-string text to avoid downstream
++                        # errors. DANUS PATCH (2026-08-20, see
++                        # runtime/litellm-venv/DANUS_PATCHES.md, patch 2): codex CLI sometimes
++                        # emits an assistant message item whose only content block is
++                        # {"type": "output_text", "text": ""} (e.g. a turn that was pure tool
++                        # calls with no accompanying text). The original `is None` check let
++                        # "" through, producing a message with literal empty content — Moonshot
++                        # Kimi K3's Chat Completions endpoint rejects that outright ("text
++                        # content is empty"), unlike OpenAI's Responses API which tolerates it.
+                         text_value = item.get("text")
+-                        if text_value is None:
++                        if not text_value:
+                             continue
+                         content_block: dict[str, object] = {
+                             "type": LiteLLMCompletionResponsesConfig._get_chat_completion_request_content_type(

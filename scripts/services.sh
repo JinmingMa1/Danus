@@ -60,6 +60,7 @@ case "${1:-}" in
       verify)    _spawn verify    "bash '$DANUS_ROOT/scripts/start-verify.sh'" && _auto_add "verify" ;;
       dashboard) proj="${3:?usage: services.sh up dashboard <project>}"
                  _spawn "dashboard-$proj" "bash '$DANUS_ROOT/scripts/start-dashboard.sh' '$proj'" && _auto_add "dashboard $proj" ;;
+      codex-proxy) _spawn codex-proxy "bash '$DANUS_ROOT/scripts/start-codex-proxy.sh'" && _auto_add "codex-proxy" ;;
       *) echo "unknown service: $svc"; exit 1 ;;
     esac ;;
   down)

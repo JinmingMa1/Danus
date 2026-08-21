@@ -39,21 +39,31 @@ if [ "${CODEX_BACKEND:-api}" = "chatgpt" ]; then
 fi
 
 # --- (a) one cheap live call to the endpoint (api backend) ---
-PING="$(DANUS_CODEX_API_KEY="${DANUS_CODEX_API_KEY:-}" "$DANUS_PY" - "${CODEX_API_BASE_URL:-}" "${CODEX_API_MODEL:-gpt-5.5}" "$TS" <<'PY'
+# wire_api "responses" (OpenAI-native) vs "chat" (Chat Completions — Moonshot,
+# DeepSeek, most self-hosted/BYO endpoints) need different SDK calls; probed here
+# too so the health check matches what setup-codex.sh actually wrote to codex's
+# own config.toml (CODEX_API_WIRE, default responses for back-compat).
+PING="$(DANUS_CODEX_API_KEY="${DANUS_CODEX_API_KEY:-}" "$DANUS_PY" - "${CODEX_API_BASE_URL:-}" "${CODEX_API_MODEL:-gpt-5.5}" "$TS" "${CODEX_API_WIRE:-responses}" <<'PY'
 import sys, os, time, json
 from openai import OpenAI
-base, model, ts = sys.argv[1:4]
+base, model, ts, wire = sys.argv[1:5]
 key = os.environ.get("DANUS_CODEX_API_KEY", "")
-out = {"ts": ts, "kind": "ping", "model": model}
+out = {"ts": ts, "kind": "ping", "model": model, "wire_api": wire}
 if not key or not base:
     out.update(ok=False, err="CODEX_API_BASE_URL / DANUS_CODEX_API_KEY not set (config/codex.env)")
     print(json.dumps(out)); sys.exit(0)
 t0 = time.time()
 try:
-    r = OpenAI(base_url=base, api_key=key, timeout=60).responses.create(
-        model=model, input="ping", reasoning={"effort": "low"})
-    out.update(ok=(getattr(r, "status", None) == "completed"),
-               latency_s=round(time.time()-t0, 2), status=getattr(r, "status", None))
+    client = OpenAI(base_url=base, api_key=key, timeout=60)
+    if wire == "chat":
+        r = client.chat.completions.create(
+            model=model, messages=[{"role": "user", "content": "ping"}], max_tokens=8)
+        ok = bool(r.choices and r.choices[0].message is not None)
+        out.update(ok=ok, latency_s=round(time.time()-t0, 2), status="ok" if ok else "empty")
+    else:
+        r = client.responses.create(model=model, input="ping", reasoning={"effort": "low"})
+        out.update(ok=(getattr(r, "status", None) == "completed"),
+                   latency_s=round(time.time()-t0, 2), status=getattr(r, "status", None))
 except Exception as e:
     out.update(ok=False, latency_s=round(time.time()-t0, 2), err=f"{type(e).__name__}: {e}"[:300])
 print(json.dumps(out, ensure_ascii=False))
